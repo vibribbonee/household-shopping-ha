@@ -28,7 +28,21 @@ entity: sensor.household_shopping
 
 To change the printers, shopping list, or notifications later, choose **Reconfigure** on the integration. Finished trips with every repayment settled are kept for 90 days.
 
-Use **Manage stores & loyalty cards** to set up stores, receipt barcodes, and the NFC tag that starts a trip to each store. Copy a tag's ID from **Settings → Tags**. **Reprint** uses the saved receipt. **Undo whole trip** restores the trip’s items. Check the paper before retrying an interrupted print.
+### Stores
+
+A new install starts without stores. Choose **+ Add store** under **Stores** in the card, then give each store:
+
+- an optional **short name**, so `[sm] Milk` in the to-do list or `!shopping sm` in Telegram means that store
+- an optional **loyalty card** printed on its receipt: a card number, `qr:CODE`, or `image:cards/store.png` (relative to `/config/www`)
+- an optional **NFC tag** that starts a trip there; copy the tag's ID from **Settings → Tags**
+
+Use **Edit** next to a store to change it or remove it. Removing a store keeps its old receipts and list items.
+
+Upgrading from 1.2 or older keeps your stores, loyalty cards and tags: the stores that used to be built in become ordinary saved stores you can edit or remove.
+
+### Trips
+
+**Reprint** uses the saved receipt. **Undo whole trip** restores the trip’s items. Check the paper before retrying an interrupted print.
 
 [Tag and Telegram automation example](examples/automation.json) · [Home Assistant actions](custom_components/household_shopping/services.yaml)
 

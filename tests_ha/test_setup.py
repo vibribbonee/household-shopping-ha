@@ -48,3 +48,16 @@ async def test_reconfigure_replaces_settings_and_can_clear_optional_ones(hass):
     assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
     assert dict(entry.data) == {"printer_entry": "epson-entry", "shopping_list": "todo.groceries"}
+
+
+async def test_a_fresh_install_has_no_stores_until_you_add_one(hass):
+    await _setup(hass)
+    state = hass.states.get("sensor.household_shopping")
+    assert state.attributes["stores"] == []
+    hass.states.async_set("person.alex", "home", {"user_id": "alex", "friendly_name": "Alex"})
+    await hass.services.async_call(DOMAIN, "request", {"operation": "save_store", "store": "Corner Shop", "alias": "cs",
+                                                       "user_id": "alex"}, blocking=True)
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.household_shopping")
+    assert state.attributes["stores"] == ["Corner Shop"]
+    assert state.attributes["store_aliases"] == {"Corner Shop": "cs"}

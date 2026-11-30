@@ -41,6 +41,7 @@ class TripTests(unittest.IsolatedAsyncioTestCase):
         hass=SimpleNamespace(states=SimpleNamespace(get=lambda _:None,async_all=lambda _:people))
         self.manager=Trips(hass,SimpleNamespace(data={'shopping_list':'todo.shopping_list','printer_entry':'epson'}))
         self.manager.schedule=lambda:None
+        self.manager.data['stores']={'Albert Heijn':{'active':True,'alias':'ah','loyalty':'','tag':''},'Action':{'active':True,'alias':'','loyalty':'','tag':''}}
         self.messages=[]
         async def message(*args,**kw):self.messages.append(args)
         self.manager.message=message
@@ -204,7 +205,8 @@ class TagTests(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
         people = [SimpleNamespace(name="Alex", attributes={"user_id": "alex"})]
-        hass = SimpleNamespace(states=SimpleNamespace(get=lambda _: None, async_all=lambda _: people))
+        self.helpers = {}
+        hass = SimpleNamespace(states=SimpleNamespace(get=lambda entity: self.helpers.get(entity), async_all=lambda _: people))
         self.manager = Trips(hass, SimpleNamespace(data={"shopping_list": "todo.shopping_list"}))
         self.manager.schedule = lambda: None
         self.started = []
@@ -218,30 +220,76 @@ class TagTests(unittest.IsolatedAsyncioTestCase):
     async def scan(self, tag):
         await self.manager.request({"operation": "scan", "tag_id": tag, "user_id": ""}, self.context)
 
-    async def test_default_tags_still_work(self):
+    async def save(self, store, **fields):
+        await self.manager.request({"operation": "save_store", "store": store, "loyalty": "", "tag_id": "", "alias": "", **fields}, self.context)
+
+    async def test_a_new_install_starts_without_stores(self):
+        await self.manager.load()
+        self.assertEqual(self.manager.active_stores(), [])
+        await self.scan("AH-Tag")
+        self.assertEqual(self.started, [])
+        with self.assertRaisesRegex(Error, "No stores yet"):
+            await self.manager.request({"operation": "start", "store": "Albert Heijn"}, self.context)
+        self.assertIn("Add a store", self.manager.telegram_help())
+
+    async def test_an_upgraded_install_keeps_its_stores_tags_and_cards(self):
+        self.manager.storage.saved = {"trips": [], "message": "Ready", "store_settings": {"Kruidvat": {"active": False, "loyalty": ""}}}
+        self.helpers["input_text.bonuskaart_ah"] = SimpleNamespace(state="2620000000001")
+        await self.manager.load()
+        self.assertNotIn("store_settings", self.manager.storage.saved)
+        self.assertNotIn("Kruidvat", self.manager.active_stores())
         await self.scan("AH-Tag")
         self.assertEqual(self.started, ["Albert Heijn"])
+        self.assertEqual(self.manager.card_value("Albert Heijn"), "2620000000001")
+        # From now on the helper is no longer read.
+        self.helpers.clear()
+        self.assertEqual(self.manager.card_value("Albert Heijn"), "2620000000001")
+
+    async def test_cards_from_helpers_that_load_late_are_copied_once(self):
+        self.manager.storage.saved = {"trips": [], "message": "Ready"}
+        await self.manager.load()
+        self.assertEqual(self.manager.data["stores"]["Vomar"]["loyalty_from"], "input_text.bonuskaart_vm")
+        self.helpers["input_text.bonuskaart_vm"] = SimpleNamespace(state="123456789012")
+        self.assertEqual(self.manager.card_value("Vomar"), "123456789012")
+        await self.manager.settle_cards()
+        self.assertEqual(self.manager.data["stores"]["Vomar"], {"active": True, "alias": "vm", "loyalty": "123456789012", "tag": "VM-Tag"})
 
     async def test_unknown_tags_are_ignored(self):
+        await self.save("Corner Shop", tag_id="04:A1:B2")
         await self.scan("front-door")
         self.assertEqual(self.started, [])
 
     async def test_a_saved_tag_starts_its_store_and_moves_from_the_old_one(self):
-        await self.manager.request({"operation": "save_store", "store": "Lidl", "loyalty": "", "tag_id": "04:A1:B2"}, self.context)
+        await self.save("Lidl", tag_id="04:A1:B2")
         await self.scan("04:A1:B2")
-        await self.manager.request({"operation": "save_store", "store": "Vomar", "loyalty": "", "tag_id": "AH-Tag"}, self.context)
-        await self.scan("AH-Tag")
+        await self.save("Vomar", tag_id="04:A1:B2")
+        await self.scan("04:A1:B2")
         self.assertEqual(self.started, ["Lidl", "Vomar"])
-        tags = self.manager.store_tags()
-        self.assertEqual(tags["Vomar"], "AH-Tag")
-        self.assertEqual(tags["Albert Heijn"], "")
-        self.assertEqual(tags["Lidl"], "04:A1:B2")
+        self.assertEqual(self.manager.store_tags(), {"Lidl": "", "Vomar": "04:A1:B2"})
 
-    async def test_cleared_tag_stops_the_default(self):
-        await self.manager.request({"operation": "save_store", "store": "Action", "loyalty": "123", "tag_id": ""}, self.context)
-        await self.scan("AC-Tag")
+    async def test_short_names_work_for_trips_and_can_be_changed(self):
+        await self.save("Corner Shop", alias="cs")
+        await self.manager.request({"operation": "start", "store": "CS"}, self.context)
+        self.assertEqual(self.started, ["Corner Shop"])
+        self.assertIn("!shopping cs", self.manager.telegram_help())
+        with self.assertRaisesRegex(Error, "already uses"):
+            await self.save("Bakery", alias="cs")
+        with self.assertRaisesRegex(Error, "already uses CS"):
+            await self.save("CS")
+        await self.save("corner shop", alias="")
+        self.assertEqual(self.manager.store_aliases(), {"Corner Shop": ""}, "same store, saved spelling kept")
+
+    async def test_removed_stores_can_be_added_again(self):
+        await self.save("Corner Shop", alias="cs", tag_id="t1")
+        await self.manager.request({"operation": "remove_store", "store": "corner shop"}, self.context)
+        self.assertEqual(self.manager.active_stores(), [])
+        await self.scan("t1")
         self.assertEqual(self.started, [])
+        with self.assertRaises(Error):
+            await self.manager.request({"operation": "remove_store", "store": "Corner Shop"}, self.context)
+        await self.save("Corner Shop")
+        self.assertEqual(self.manager.active_stores(), ["Corner Shop"])
 
     async def test_reserved_tags_cannot_be_linked(self):
         with self.assertRaises(Error):
-            await self.manager.request({"operation": "save_store", "store": "Hema", "loyalty": "", "tag_id": "reprint-tag"}, self.context)
+            await self.save("Hema", tag_id="reprint-tag")

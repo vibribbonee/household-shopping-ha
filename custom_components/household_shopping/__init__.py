@@ -22,17 +22,18 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .model import CARDS, STORES, TAGS, cents, loyalty_block, parse_item, receipt_lines, store_name
+from .model import MISSING, cents, check_alias, loyalty_block, migrate_stores, parse_item, receipt_lines, store_name
 
 DOMAIN = "household_shopping"
 CARD_URL = "/household_shopping/household-shopping-card.js"
-CARD_VERSION = "1.2.0"
+CARD_VERSION = "1.3.0"
 LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SCHEMA = vol.Schema({
     vol.Required("operation"): vol.In(("start", "print_now", "reprint", "rollback", "finish", "payback", "add_item", "food_label", "telegram", "scan", "pair_telegram", "save_store", "remove_store")),
     vol.Optional("store", default=""): cv.string,
     vol.Optional("loyalty", default=""): cv.string,
+    vol.Optional("alias", default=""): cv.string,
     vol.Optional("guest_shopper", default=""): cv.string,
     vol.Optional("trip_id", default=""): cv.string,
     vol.Optional("item", default=""): cv.string,
@@ -65,6 +66,12 @@ async def async_setup_entry(hass: HomeAssistant, entry):
         manager.schedule()
     else:
         entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _: manager.schedule()))
+    # Loyalty cards carried over from before 1.3 may still sit in helpers that
+    # load later than this integration; copy them in once everything is up.
+    entry.async_on_unload(hass.bus.async_listen_once(
+        EVENT_HOMEASSISTANT_STARTED, lambda _: hass.async_create_task(manager.settle_cards())))
+    if hass.is_running:
+        await manager.settle_cards()
     return True
 
 async def async_unload_entry(hass, entry):
@@ -84,7 +91,8 @@ class Trips:
     def __init__(self, hass, entry):
         self.hass, self.entry = hass, entry
         self.storage = Store(hass, 1, DOMAIN + ".trips")
-        self.data = {"trips": [], "message": "Ready", "telegram_links": {}, "pairing": {}, "store_settings": {}}
+        # A new install starts without stores; they are added from the card.
+        self.data = {"trips": [], "message": "Ready", "telegram_links": {}, "pairing": {}, "stores": {}}
         self.lock = asyncio.Lock()
         self.timers = {}
         self.listeners = []
@@ -93,7 +101,10 @@ class Trips:
         self.data = await self.storage.async_load() or self.data
         self.data.setdefault("telegram_links", {})
         self.data.setdefault("pairing", {})
-        self.data.setdefault("store_settings", {})
+        if "stores" not in self.data:
+            # Upgrading from 1.2 or older: the built-in stores become saved ones.
+            self.data["stores"] = migrate_stores(self.data.get("store_settings", {}), self.legacy_card)
+        self.data.pop("store_settings", None)
         for trip in self.data["trips"]:
             if trip["status"] == "printing":
                 trip["status"] = "attention"
@@ -249,71 +260,85 @@ class Trips:
             except ValueError as err:
                 raise ServiceValidationError(str(err)) from err
 
+    def legacy_card(self, entity):
+        """A pre-1.3 loyalty helper's value; None when it has not loaded yet."""
+        state = self.hass.states.get(entity) if entity else None
+        if entity and state is None:
+            return None
+        return state.state if state else ""
+
+    async def settle_cards(self):
+        """Copy carried-over loyalty helpers into the stores, then stop reading them."""
+        changed = False
+        for store in self.data["stores"].values():
+            entity = store.get("loyalty_from")
+            if not entity:
+                continue
+            state = self.hass.states.get(entity)
+            if state is None:
+                continue
+            if not store.get("loyalty") and state.state not in MISSING:
+                store["loyalty"] = state.state
+            del store["loyalty_from"]
+            changed = True
+        if changed:
+            await self.save()
+
     def tag_store(self, tag_id):
-        """The active store linked to an NFC tag, from the store settings or defaults."""
+        """The active store linked to an NFC tag."""
         tag_id = str(tag_id or "").strip()
         if not tag_id:
             return ""
-        settings = self.data["store_settings"]
-        for name, store in settings.items():
-            if store.get("tag") == tag_id:
-                return name if store.get("active", True) else ""
-        default = TAGS.get(tag_id, "")
-        # A store with its own tag setting (even a cleared one) no longer uses its default tag.
-        overridden = "tag" in settings.get(default, {})
-        return default if default in self.active_stores() and not overridden else ""
+        return next((name for name, store in self.data["stores"].items()
+                     if store.get("active", True) and store.get("tag") == tag_id), "")
 
     def store_tags(self):
         """Tag linked to each active store, for the dashboard card."""
-        tags = {store: tag for tag, store in TAGS.items()}
-        for name, store in self.data["store_settings"].items():
-            if "tag" in store:
-                tags[name] = store["tag"]
-        return {name: tags.get(name, "") for name in self.active_stores()}
+        return {name: self.data["stores"][name].get("tag", "") for name in self.active_stores()}
+
+    def store_aliases(self):
+        return {name: self.data["stores"][name].get("alias", "") for name in self.active_stores()}
 
     def active_stores(self):
-        settings = self.data["store_settings"]
-        return [name for name in dict.fromkeys((*STORES, *settings)) if settings.get(name, {}).get("active", True)]
+        return [name for name, store in self.data["stores"].items() if store.get("active", True)]
 
     def resolve_store(self, value, active_only=False):
-        name = store_name(value, self.data["store_settings"])
-        if active_only and name not in self.active_stores():
-            raise ValueError("That store has been removed. Add it again to use it.")
-        return name
+        return store_name(value, self.data["stores"], active_only)
 
     async def update_store(self, op, data):
         name = data["store"].strip()
         if not name or len(name) > 40 or any(ch in "[]" or not ch.isprintable() for ch in name):
             raise ValueError("Enter a store name up to 40 characters, without square brackets.")
-        try:
-            name = self.resolve_store(name)
-        except ValueError:
-            if op == "remove_store":
-                raise
-        settings = self.data["store_settings"]
+        stores = self.data["stores"]
+        # Reuse the saved spelling of a known (or removed) store.
+        name = next((known for known in stores if known.casefold() == name.casefold()), name)
         if op == "remove_store":
+            if name not in stores or not stores[name].get("active", True):
+                raise ValueError("That store does not exist.")
             if any(name in trip["stores"] and trip["status"] == "collecting" for trip in self.data["trips"]):
                 raise ValueError("Finish or undo the collecting trip before removing this store.")
-            settings[name] = {"active": False, "loyalty": ""}
+            # Kept as removed, so old list items and receipts still name it.
+            stores[name] = {"active": False, "alias": "", "loyalty": "", "tag": ""}
             await self.save(f"Removed {name} and its loyalty card")
-        else:
-            loyalty = data.get("loyalty", "").strip()
-            if len(loyalty) > 512 or any(not ch.isprintable() for ch in loyalty):
-                raise ValueError("Enter a loyalty value on one line, up to 512 characters.")
-            tag = str(data.get("tag_id", "")).strip()
-            if len(tag) > 100 or any(not ch.isprintable() for ch in tag):
-                raise ValueError("Enter a tag ID on one line, up to 100 characters.")
-            if tag in ("reprint-tag", "rollback-tag", "undo-tag"):
-                raise ValueError("That tag is reserved for Reprint and Undo.")
-            # A tag starts one store's trip: move it away from any other store.
-            for other, store in settings.items():
-                if other != name and store.get("tag") == tag and tag:
-                    store["tag"] = ""
-            for default_tag, default_store in TAGS.items():
-                if default_tag == tag and default_store != name:
-                    settings.setdefault(default_store, {"active": True})["tag"] = ""
-            settings[name] = {"active": True, "loyalty": loyalty, "tag": tag}
-            await self.save(f"Saved {name}")
+            return
+        for other, store in stores.items():
+            if other != name and store.get("active", True) and str(store.get("alias", "")).casefold() == name.casefold():
+                raise ValueError(f"{other} already uses {name} as its short name.")
+        alias = check_alias(data.get("alias", ""), name, stores)
+        loyalty = data.get("loyalty", "").strip()
+        if len(loyalty) > 512 or any(not ch.isprintable() for ch in loyalty):
+            raise ValueError("Enter a loyalty value on one line, up to 512 characters.")
+        tag = str(data.get("tag_id", "")).strip()
+        if len(tag) > 100 or any(not ch.isprintable() for ch in tag):
+            raise ValueError("Enter a tag ID on one line, up to 100 characters.")
+        if tag in ("reprint-tag", "rollback-tag", "undo-tag"):
+            raise ValueError("That tag is reserved for Reprint and Undo.")
+        # A tag starts one store's trip: move it away from any other store.
+        for other, store in stores.items():
+            if other != name and tag and store.get("tag") == tag:
+                store["tag"] = ""
+        stores[name] = {"active": True, "alias": alias, "loyalty": loyalty, "tag": tag}
+        await self.save(f"Saved {name}")
 
     async def perform(self, op, data, actor, context):
         if op in ("save_store", "remove_store"):
@@ -390,12 +415,10 @@ class Trips:
         await self.message(text, trip, announce=True)
 
     def card_value(self, store):
-        override = self.data["store_settings"].get(store)
-        if override is not None and "loyalty" in override:
-            return override["loyalty"]
-        entity = CARDS.get(store)
-        state = self.hass.states.get(entity) if entity else None
-        return state.state if state else ""
+        settings = self.data["stores"].get(store, {})
+        if not settings.get("loyalty") and settings.get("loyalty_from"):
+            return self.legacy_card(settings["loyalty_from"]) or ""
+        return settings.get("loyalty", "")
 
     def blocks(self, trip, job):
         blocks = [{"type": "text", "text": job["store"], "alignment": "center", "bold": True}]
@@ -421,7 +444,7 @@ class Trips:
             raise ValueError("This trip has already been finalized. Use Reprint if needed.")
         all_items = await self.items(context)
         claimed = {i["uid"] for t in self.data["trips"] if t["id"] != trip["id"] and t["status"] not in ("finished", "cancelled") for j in t["jobs"] if j["status"] != "cancelled" for i in j["items"]}
-        parsed = [p for i in all_items if i.get("status") == "needs_action" and (p := parse_item(i, self.data["store_settings"])) and p["uid"] not in claimed]
+        parsed = [p for i in all_items if i.get("status") == "needs_action" and (p := parse_item(i, self.data["stores"])) and p["uid"] not in claimed]
         trip["finalized"] = dt_util.now().strftime("%d-%m-%Y %H:%M")
         trip["jobs"] = [{"store": s, "status": "ready", "items": [i for i in parsed if i["store"] == s], "loyalty": self.card_value(s), "completed_uids": []} for s in trip["stores"]]
         trip["status"] = "printing"
@@ -536,6 +559,13 @@ class Trips:
         }, context)
         await self.save("Opening-date label sent")
 
+    def telegram_help(self):
+        stores = self.active_stores()
+        if not stores:
+            return "Add a store in the shopping card, then use !shopping <store> to start a trip."
+        example = self.data["stores"][stores[0]].get("alias") or stores[0].casefold()
+        return f"You can use !shopping {example}, !printnow, !reprint, !cancel and !done."
+
     async def telegram(self, event, context):
         text = str(event.get("text", event.get("data", ""))).strip()
         if not (text.startswith("!") or text.startswith("hs:")):
@@ -551,7 +581,7 @@ class Trips:
                     self.data["telegram_links"][sender] = uid
                     del self.data["pairing"][uid]
                     await self.save()
-                    await self.message(f"Telegram connected for {actor}. You can use !shopping ah, !shopping action, !printnow, !reprint, !cancel and !done.")
+                    await self.message(f"Telegram connected for {actor}. {self.telegram_help()}")
                     return
             return
         try:

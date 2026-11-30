@@ -3,28 +3,89 @@ from collections import OrderedDict
 from decimal import Decimal, InvalidOperation
 import re
 
-STORES = ("Albert Heijn", "Vomar", "Action", "DekaMarkt", "Hema", "Kruidvat")
-ALIASES = {s.casefold(): s for s in STORES}
-ALIASES.update(dict(zip(("ah", "vm", "ac", "dk", "hm", "kv"), STORES)))
-ALIASES["deka"] = "DekaMarkt"
-TAGS = dict(zip(("AH-Tag", "VM-Tag", "AC-Tag", "DK-Tag", "HM-Tag", "KV-Tag"), STORES))
-CARDS = {"Albert Heijn": "input_text.bonuskaart_ah", "Vomar": "input_text.bonuskaart_vm", "Action": "input_text.bonuskaart_ac"}
+# Stores before 1.3 were built in. They are only used once, to carry an
+# existing install's stores into its saved settings; new installs start empty.
+LEGACY_STORES = {
+    "Albert Heijn": {"alias": "ah", "tag": "AH-Tag", "card": "input_text.bonuskaart_ah"},
+    "Vomar": {"alias": "vm", "tag": "VM-Tag", "card": "input_text.bonuskaart_vm"},
+    "Action": {"alias": "ac", "tag": "AC-Tag", "card": "input_text.bonuskaart_ac"},
+    "DekaMarkt": {"alias": "dk", "tag": "DK-Tag"},
+    "Hema": {"alias": "hm", "tag": "HM-Tag"},
+    "Kruidvat": {"alias": "kv", "tag": "KV-Tag"},
+}
+MISSING = ("", "None", "none", "unknown", "unavailable")
 
-def store_name(value, custom_stores=()):
+
+def store_name(value, stores, active_only=False):
+    """The store a name or short name refers to.
+
+    ``stores`` maps each store name to its settings. Removed stores still
+    resolve unless ``active_only`` is set, so old list items keep parsing.
+    """
     key = str(value).strip().casefold()
-    result = next((name for name in custom_stores if name.casefold() == key), None) or ALIASES.get(key)
-    if result is None:
-        raise ValueError("Choose a supported shop: " + ", ".join(STORES))
-    return result
+    candidates = {name: store for name, store in stores.items() if not active_only or store.get("active", True)}
+    for name, store in candidates.items():
+        if key and key in (name.casefold(), str(store.get("alias", "")).casefold()):
+            return name
+    choices = [name for name, store in stores.items() if store.get("active", True)]
+    if not choices:
+        raise ValueError("No stores yet. Add one under Stores in the shopping card.")
+    raise ValueError("Choose one of your stores: " + ", ".join(choices))
 
-def parse_item(item, custom_stores=()):
+
+def check_alias(alias, name, stores):
+    """A short name is optional, one word, and must not point at another store."""
+    alias = str(alias or "").strip()
+    if not alias:
+        return ""
+    if len(alias) > 12 or not all(ch.isalnum() or ch in "-_" for ch in alias):
+        raise ValueError("Use a short name of up to 12 letters or digits, without spaces.")
+    for other, store in stores.items():
+        if other == name or not store.get("active", True):
+            continue
+        if alias.casefold() in (other.casefold(), str(store.get("alias", "")).casefold()):
+            raise ValueError(f"{other} already uses that short name.")
+    return alias
+
+
+def migrate_stores(store_settings, card_state=lambda entity: ""):
+    """Turn a pre-1.3 install's built-in stores and overrides into saved stores.
+
+    ``card_state`` returns a loyalty helper's value, or None while it is not loaded.
+    """
+    stores = {}
+    for name, legacy in LEGACY_STORES.items():
+        override = store_settings.get(name, {})
+        if not override.get("active", True):
+            continue
+        if "loyalty" in override:
+            loyalty = override["loyalty"]
+        else:
+            loyalty = card_state(legacy["card"]) if "card" in legacy else ""
+        stores[name] = {
+            "active": True,
+            "alias": legacy["alias"],
+            "loyalty": "" if loyalty is None or loyalty in MISSING else loyalty,
+            "tag": override["tag"] if "tag" in override else legacy["tag"],
+        }
+        if loyalty is None:
+            # The helper has not loaded yet: read it once it has.
+            stores[name]["loyalty_from"] = legacy["card"]
+    for name, override in store_settings.items():
+        if name in LEGACY_STORES:
+            continue
+        stores[name] = {"active": override.get("active", True), "alias": "",
+                        "loyalty": override.get("loyalty", ""), "tag": override.get("tag", "")}
+    return stores
+
+def parse_item(item, stores):
     """Keep the original UID and summary for precise completion and rollback."""
     summary = item.get("summary", "")
     match = re.fullmatch(r"\[([^\]]+)\]\s*(?:(\d+)x\s+)?(.+?)(?:\s+\(([^()]*)\))?", summary)
     if not match:
         return None
     try:
-        store = store_name(match[1], custom_stores)
+        store = store_name(match[1], stores)
     except ValueError:
         return None
     return {"uid": item["uid"], "summary": summary, "store": store,
@@ -62,7 +123,7 @@ def cents(value):
 
 def loyalty_block(value):
     value = str(value).strip()
-    if value in ("", "None", "none", "unknown", "unavailable"):
+    if value in MISSING:
         return None
     if value.startswith("image:"):
         return {"type": "image", "image_path": value[6:].strip(), "image_width_mm": 50, "alignment": "center"}

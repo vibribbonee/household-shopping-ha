@@ -91,6 +91,11 @@
           "text": {}
         }
       },
+      "alias": {
+        "selector": {
+          "text": {}
+        }
+      },
       "guest_shopper": {
         "selector": {
           "text": {}
