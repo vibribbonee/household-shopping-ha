@@ -83,7 +83,13 @@ def parse_item(item, stores):
     summary = item.get("summary", "")
     match = re.fullmatch(r"\[([^\]]+)\]\s*(?:(\d+)x\s+)?(.+?)(?:\s+\(([^()]*)\))?", summary)
     if not match:
-        return None
+        # Added without a store (Assist's "add milk to my shopping list", the to-do card): any store will
+        # do, so it goes on the next trip's first receipt. Store is None.
+        plain = re.fullmatch(r"\s*(?:(\d+)\s*x\s+)?([^\[\]].*?)\s*", summary)
+        if not plain or not plain[2].strip():
+            return None
+        return {"uid": item["uid"], "summary": summary, "store": None,
+                "quantity": int(plain[1] or 1), "item": plain[2].strip(), "requester": "Household"}
     try:
         store = store_name(match[1], stores)
     except ValueError:

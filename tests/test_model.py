@@ -12,7 +12,10 @@ class ReceiptTests(unittest.TestCase):
     def test_existing_list_preserves_uid_store_quantity_requester(self):
         item = m.parse_item({'uid':'original', 'summary':'[Albert Heijn] 2x Milk (Alex)'}, STORES)
         self.assertEqual((item['store'],item['quantity'],item['item'],item['requester'],item['uid']), ('Albert Heijn',2,'Milk','Alex','original'))
-        self.assertIsNone(m.parse_item({'uid':'unassigned','summary':'Milk'}, STORES))
+        plain = m.parse_item({'uid':'unassigned','summary':'2 x Milk'}, STORES)
+        self.assertEqual((plain['store'], plain['quantity'], plain['item']), (None, 2, 'Milk'), 'no store: any store will do')
+        self.assertIsNone(m.parse_item({'uid':'x','summary':'[Unknown] Milk'}, STORES), 'an unknown store is not guessed')
+        self.assertIsNone(m.parse_item({'uid':'x','summary':'   '}, STORES))
 
     def test_people_stay_separate_when_item_is_grouped(self):
         items=[m.parse_item({'uid':'a','summary':'[Action] 2x Tape (Alex)'}, STORES),m.parse_item({'uid':'b','summary':'[Action] 3x tape (Sam)'}, STORES)]

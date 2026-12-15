@@ -8,7 +8,7 @@ Keep one shared shopping list in Home Assistant and print a separate receipt for
 
 ## Features
 
-- **Share a shopping list.** Assign items and quantities to stores from the dashboard.
+- **Share a shopping list.** Assign items and quantities to stores from the dashboard. Items added without a store, such as "Add milk to my shopping list" to Assist, go on the next trip's first receipt.
 - **Print one list per store.** Start a trip from the card or a store tag. Add more stores within five minutes and include saved loyalty codes.
 - **Recover a trip.** Reprint the saved receipts or undo the trip to restore its items.
 - **Optional extras.** Print Brother labels or use Assist and Telegram trip notifications.

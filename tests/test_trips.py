@@ -137,6 +137,14 @@ class TripTests(unittest.IsolatedAsyncioTestCase):
         await self.manager.perform('reprint', {'trip_id': trip['id'], 'store': 'Local Market'}, 'Alex', self.context)
         self.assertEqual(self.printed[0], self.printed[1])
 
+    async def test_items_without_a_store_go_on_the_first_receipt(self):
+        self.rows.append({'uid':'voice','summary':'Milk','status':'needs_action'})
+        t=await self.trip();await self.manager.finalize(t,self.context)
+        first,second=t['jobs']
+        self.assertIn('voice',[i['uid'] for i in first['items']])
+        self.assertNotIn('voice',[i['uid'] for i in second['items']])
+        self.assertEqual(next(r for r in self.rows if r['uid']=='voice')['status'],'completed')
+
     async def test_other_shopper_cannot_undo_trip(self):
         t=await self.trip()
         with self.assertRaises(ValueError):await self.manager.perform('rollback',{'trip_id':t['id']},'Sam',self.context)

@@ -27,7 +27,7 @@ from .model import MISSING, cents, check_alias, loyalty_block, migrate_stores, p
 
 DOMAIN = "household_shopping"
 CARD_URL = "/household_shopping/household-shopping-card.js"
-CARD_VERSION = "1.4.0"
+CARD_VERSION = "1.5.0"
 LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SCHEMA = vol.Schema({
@@ -492,7 +492,11 @@ class Trips:
         claimed = {i["uid"] for t in self.data["trips"] if t["id"] != trip["id"] and t["status"] not in ("finished", "cancelled") for j in t["jobs"] if j["status"] != "cancelled" for i in j["items"]}
         parsed = [p for i in all_items if i.get("status") == "needs_action" and (p := parse_item(i, self.data["stores"])) and p["uid"] not in claimed]
         trip["finalized"] = dt_util.now().strftime("%d-%m-%Y %H:%M")
-        trip["jobs"] = [{"store": s, "status": "ready", "items": [i for i in parsed if i["store"] == s], "loyalty": self.card_value(s), "completed_uids": []} for s in trip["stores"]]
+        # Items without a store (added by voice or the plain to-do list) ride along on the first receipt.
+        first = trip["stores"][0] if trip["stores"] else None
+        trip["jobs"] = [{"store": s, "status": "ready",
+                         "items": [i for i in parsed if i["store"] == s or (i["store"] is None and s == first)],
+                         "loyalty": self.card_value(s), "completed_uids": []} for s in trip["stores"]]
         trip["status"] = "printing"
         await self.save("Sending shopping receipts")
         self.schedule()
