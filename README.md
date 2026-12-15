@@ -36,7 +36,7 @@ A new install starts without stores. Choose **+ Add store** under **Stores** in 
 - an optional **loyalty card** printed on its receipt: a card number, `qr:CODE`, or `image:cards/store.png` (relative to `/config/www`)
 - an optional **NFC tag** that starts a trip there; copy the tag's ID from **Settings → Tags**
 
-Use **Edit** next to a store to change it or remove it. Removing a store keeps its old receipts and list items.
+Use **Edit** next to a store to change, rename or remove it. Renaming moves its open list items to the new name; removing a store keeps its old receipts and list items. Receipts print Western European letters; the card warns when a name has letters that would print as ?.
 
 Upgrading from 1.2 or older keeps your stores, loyalty cards and tags: the stores that used to be built in become ordinary saved stores you can edit or remove.
 

@@ -27,7 +27,7 @@ class Date:
     parse_datetime=staticmethod(datetime.fromisoformat)
     as_local=staticmethod(lambda v:v)
     parse_date=staticmethod(lambda v:datetime.fromisoformat(v).date())
-namespace=dict(vars(model),asyncio=asyncio,deepcopy=deepcopy,fill=fill,timedelta=timedelta,uuid=uuid,
+namespace=dict(vars(model),re=__import__('re'),asyncio=asyncio,deepcopy=deepcopy,fill=fill,timedelta=timedelta,uuid=uuid,
     hashlib=hashlib,secrets=secrets,dt_util=Date,Store=Memory,DOMAIN='household_shopping',LOGGER=logging.getLogger('tests'),
     callback=lambda f:f,Context=lambda:SimpleNamespace(user_id=None),ServiceValidationError=Error,HomeAssistantError=Error)
 tree=ast.parse((ROOT/'__init__.py').read_text())
@@ -293,3 +293,59 @@ class TagTests(unittest.IsolatedAsyncioTestCase):
     async def test_reserved_tags_cannot_be_linked(self):
         with self.assertRaises(Error):
             await self.save("Hema", tag_id="reprint-tag")
+
+
+class RenameTests(unittest.IsolatedAsyncioTestCase):
+    """Renaming a store moves its open list items along; history keeps the old name."""
+
+    def setUp(self):
+        people = [SimpleNamespace(name="Alex", attributes={"user_id": "alex"})]
+        hass = SimpleNamespace(states=SimpleNamespace(get=lambda _: None, async_all=lambda _: people))
+        self.manager = Trips(hass, SimpleNamespace(data={"shopping_list": "todo.shopping_list"}))
+        self.manager.schedule = lambda: None
+        self.rows = [{"uid": "1", "summary": "[Corner Shop] 2x Milk (Sam)", "status": "needs_action"},
+                     {"uid": "2", "summary": "[cs] Bread", "status": "needs_action"},
+                     {"uid": "3", "summary": "[Corner Shop] 1x Eggs (Sam)", "status": "completed"},
+                     {"uid": "4", "summary": "[Bakery] 1x Cake (Alex)", "status": "needs_action"}]
+
+        async def service(domain, action, data, context=None, response=False):
+            if action == "get_items":
+                return {"todo.shopping_list": {"items": deepcopy(self.rows)}}
+            if action == "update_item":
+                next(r for r in self.rows if r["uid"] == data["item"])["summary"] = data["rename"]
+
+        self.manager.service = service
+        self.context = SimpleNamespace(user_id="alex")
+
+    async def save(self, store, **fields):
+        await self.manager.request({"operation": "save_store", "store": store, "loyalty": "", "tag_id": "", "alias": "", **fields}, self.context)
+
+    async def test_rename_moves_open_items_and_keeps_settings(self):
+        await self.save("Corner Shop", alias="cs", tag_id="t1")
+        await self.save("Bakery")
+        await self.save("Market", alias="cs", tag_id="t1", rename_from="corner shop")
+        self.assertEqual(self.manager.active_stores(), ["Bakery", "Market"])
+        # "[cs] Bread" uses the short name, which moved to Market with the store, so it needs no change.
+        self.assertEqual([r["summary"] for r in self.rows], ["[Market] 2x Milk (Sam)", "[cs] Bread",
+                                                             "[Corner Shop] 1x Eggs (Sam)", "[Bakery] 1x Cake (Alex)"])
+        self.assertEqual(self.manager.resolve_store("Corner Shop"), "Corner Shop", "old receipts still resolve")
+        self.assertEqual(self.manager.resolve_store("cs"), "Market")
+        self.assertIn("Renamed Corner Shop to Market and 1 list item", self.manager.data["message"])
+
+    async def test_rename_onto_another_store_is_refused(self):
+        await self.save("Corner Shop")
+        await self.save("Bakery")
+        with self.assertRaisesRegex(Error, "already is a store called Bakery"):
+            await self.save("Bakery", rename_from="Corner Shop")
+
+    async def test_rename_waits_for_a_collecting_trip(self):
+        await self.save("Corner Shop")
+        self.manager.data["trips"].append({"id": "t", "stores": ["Corner Shop"], "status": "collecting"})
+        with self.assertRaisesRegex(Error, "collecting trip"):
+            await self.save("Market", rename_from="Corner Shop")
+
+
+class PrintableNameTests(unittest.TestCase):
+    def test_warns_about_letters_the_receipt_printer_cannot_print(self):
+        self.assertEqual(Trips.printable_note("Café Zürich €"), "")
+        self.assertIn("print as ?", Trips.printable_note("Ταβέρνα"))

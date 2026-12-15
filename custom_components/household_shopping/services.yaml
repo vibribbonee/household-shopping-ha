@@ -96,6 +96,11 @@
           "text": {}
         }
       },
+      "rename_from": {
+        "selector": {
+          "text": {}
+        }
+      },
       "guest_shopper": {
         "selector": {
           "text": {}

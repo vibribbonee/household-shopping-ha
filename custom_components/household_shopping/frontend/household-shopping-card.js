@@ -69,7 +69,7 @@ class HouseholdShoppingCard extends HTMLElement {
       addStore.hidden = true;
       this.shadowRoot.querySelector('#store-form-title').textContent = name ? `Edit ${name}` : 'Add a store';
       storeForm.elements.store.value = name || '';
-      storeForm.elements.store.readOnly = Boolean(name);
+      storeForm.dataset.original = name || '';
       storeForm.elements.alias.value = this.storeAliases[name] || '';
       storeForm.elements.loyalty.value = this.storeCards[name] || '';
       storeForm.elements.tag_id.value = this.storeTags[name] || '';
@@ -81,7 +81,13 @@ class HouseholdShoppingCard extends HTMLElement {
     this.shadowRoot.querySelector('#cancel-store').onclick = closeStore;
     storeForm.onsubmit = async event => {
       event.preventDefault();
-      if (await this.call('save_store', Object.fromEntries(new FormData(storeForm)))) closeStore();
+      const data = Object.fromEntries(new FormData(storeForm));
+      const original = storeForm.dataset.original || '';
+      if (original && data.store.trim() !== original) {
+        if (!confirm(`Rename ${original} to ${data.store.trim()}? Its open shopping items move along.`)) return;
+        data.rename_from = original;
+      }
+      if (await this.call('save_store', data)) closeStore();
     };
     removeStore.onclick = async () => {
       const store = storeForm.elements.store.value;

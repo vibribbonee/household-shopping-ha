@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from textwrap import fill
 from datetime import timedelta
 import logging
@@ -26,7 +27,7 @@ from .model import MISSING, cents, check_alias, loyalty_block, migrate_stores, p
 
 DOMAIN = "household_shopping"
 CARD_URL = "/household_shopping/household-shopping-card.js"
-CARD_VERSION = "1.3.0"
+CARD_VERSION = "1.4.0"
 LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SCHEMA = vol.Schema({
@@ -34,6 +35,7 @@ SCHEMA = vol.Schema({
     vol.Optional("store", default=""): cv.string,
     vol.Optional("loyalty", default=""): cv.string,
     vol.Optional("alias", default=""): cv.string,
+    vol.Optional("rename_from", default=""): cv.string,
     vol.Optional("guest_shopper", default=""): cv.string,
     vol.Optional("trip_id", default=""): cv.string,
     vol.Optional("item", default=""): cv.string,
@@ -305,7 +307,7 @@ class Trips:
     def resolve_store(self, value, active_only=False):
         return store_name(value, self.data["stores"], active_only)
 
-    async def update_store(self, op, data):
+    async def update_store(self, op, data, context=None):
         name = data["store"].strip()
         if not name or len(name) > 40 or any(ch in "[]" or not ch.isprintable() for ch in name):
             raise ValueError("Enter a store name up to 40 characters, without square brackets.")
@@ -321,10 +323,21 @@ class Trips:
             stores[name] = {"active": False, "alias": "", "loyalty": "", "tag": ""}
             await self.save(f"Removed {name} and its loyalty card")
             return
+        old = str(data.get("rename_from", "")).strip()
+        old = next((known for known in stores if known.casefold() == old.casefold()), old) if old else ""
+        renaming = bool(old) and old != name
+        if renaming:
+            if old not in stores or not stores[old].get("active", True):
+                raise ValueError("The store you are renaming does not exist.")
+            if name in stores and stores[name].get("active", True) and name.casefold() != old.casefold():
+                raise ValueError(f"There already is a store called {name}.")
+            if any(old in trip["stores"] and trip["status"] == "collecting" for trip in self.data["trips"]):
+                raise ValueError("Finish or undo the collecting trip before renaming this store.")
         for other, store in stores.items():
-            if other != name and store.get("active", True) and str(store.get("alias", "")).casefold() == name.casefold():
+            if other not in (name, old) and store.get("active", True) and str(store.get("alias", "")).casefold() == name.casefold():
                 raise ValueError(f"{other} already uses {name} as its short name.")
-        alias = check_alias(data.get("alias", ""), name, stores)
+        others = {k: v for k, v in stores.items() if k != old} if renaming else stores
+        alias = check_alias(data.get("alias", ""), name, others)
         loyalty = data.get("loyalty", "").strip()
         if len(loyalty) > 512 or any(not ch.isprintable() for ch in loyalty):
             raise ValueError("Enter a loyalty value on one line, up to 512 characters.")
@@ -337,12 +350,45 @@ class Trips:
         for other, store in stores.items():
             if other != name and tag and store.get("tag") == tag:
                 store["tag"] = ""
+        if renaming:
+            # Kept as removed, so past receipts and their reprints still name it.
+            stores[old] = {"active": False, "alias": "", "loyalty": "", "tag": ""}
         stores[name] = {"active": True, "alias": alias, "loyalty": loyalty, "tag": tag}
-        await self.save(f"Saved {name}")
+        if renaming:
+            moved = await self.rename_items(old, name, context)
+            await self.save(f"Renamed {old} to {name}" + (f" and {moved} list item{'s' if moved != 1 else ''}" if moved else "")
+                            + self.printable_note(name))
+        else:
+            await self.save(f"Saved {name}" + self.printable_note(name))
+
+    @staticmethod
+    def printable_note(name):
+        """Receipt printers print Western European text (code page 858); warn before other letters become "?"."""
+        try:
+            name.encode("cp858")
+            return ""
+        except UnicodeEncodeError:
+            return ". Some letters in this name will print as ? on the receipt"
+
+    async def rename_items(self, old, new, context):
+        """Open list items of the renamed store follow it: "[Old] 2x Milk (Sam)" becomes "[New] 2x Milk (Sam)"."""
+        moved = 0
+        known = {**self.data["stores"], old: {"active": True}}
+        for item in await self.items(context):
+            if item.get("status") != "needs_action":
+                continue
+            parsed = parse_item(item, known)
+            if not parsed or parsed["store"] != old:
+                continue
+            summary = re.sub(r"^\[[^\]]+\]", f"[{new}]", item["summary"], count=1)
+            await self.service("todo", "update_item", {"entity_id": self.entry.data["shopping_list"],
+                                                       "item": item["uid"], "rename": summary}, context)
+            moved += 1
+        return moved
 
     async def perform(self, op, data, actor, context):
         if op in ("save_store", "remove_store"):
-            await self.update_store(op, data)
+            await self.update_store(op, data, context)
             return
         if op == "start":
             guest = data.get("guest_shopper", "").strip()
