@@ -2,15 +2,15 @@
 
 # Household Shopping
 
-Keep one shared shopping list in Home Assistant and print a separate receipt for each store before a trip.
+Keep one shared shopping list in Home Assistant and get a separate list for each store before a trip, printed as a receipt or as a notification.
 
 [![Add to Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=vibribbonee&repository=household-shopping-ha&category=integration)
 
 ## Features
 
 - **Share a shopping list.** Assign items and quantities to stores from the dashboard. Items added without a store, such as "Add milk to my shopping list" to Assist, go on the next trip's first receipt.
-- **Print one list per store.** Start a trip from the card or a store tag. Add more stores within five minutes and include saved loyalty codes.
-- **Recover a trip.** Reprint the saved receipts or undo the trip to restore its items.
+- **One list per store.** Start a trip from the card or a store tag and add more stores within five minutes. With a receipt printer each store gets its own receipt, loyalty card included; without one, each list arrives as a notification (and in Telegram, if set up).
+- **Recover a trip.** Print or send the saved lists again, or undo the trip to restore its items.
 - **Optional extras.** Print Brother labels or use Assist and Telegram trip notifications.
 
 ![Household Shopping card showing item entry and trip controls with sample stores](docs/shopping-card.jpg)
@@ -18,7 +18,7 @@ Keep one shared shopping list in Home Assistant and print a separate receipt for
 ## Setup
 
 1. Install from Home Assistant Marketplace and restart Home Assistant.
-2. Add **Household Shopping** in **Settings → Devices & services**. Choose a to-do list and an [Epson receipt printer](https://github.com/vibribbonee/ha-epson-receipt-printer). A [Brother label printer](https://github.com/vibribbonee/ha-brother-label-printer), Assist announcements, and Telegram notifications are optional.
+2. Add **Household Shopping** in **Settings → Devices & services** and choose a to-do list. An [Epson receipt printer](https://github.com/vibribbonee/ha-epson-receipt-printer), a [Brother label printer](https://github.com/vibribbonee/ha-brother-label-printer), Assist announcements and Telegram notifications are optional.
 3. Add the card to a dashboard. Home Assistant loads it automatically; if you registered `/local/household-shopping-card.js` as a resource before 1.1.0, you can remove that resource and the copied file.
 
 ```yaml

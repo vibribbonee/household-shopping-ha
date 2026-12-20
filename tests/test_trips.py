@@ -83,6 +83,28 @@ class TripTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(t['status'],'cancelled')
         await self.manager.rollback(t,'',self.context)
         self.assertEqual(len(self.rows),3)
+    async def test_without_a_receipt_printer_each_list_arrives_as_a_notification(self):
+        self.manager.entry.data.pop('printer_entry')
+        self.manager.entry.data['telegram_entity']='notify.household'
+        self.manager.data['stores']['Albert Heijn']['loyalty']='2600000000000'
+        sent=[]
+        service=self.manager.service
+        async def capture(domain,action,data,context=None,response=False):
+            if domain in ('persistent_notification','telegram_bot'):sent.append((domain,deepcopy(data)));return
+            return await service(domain,action,data,context,response)
+        self.manager.service=capture
+        t=await self.trip();await self.manager.finalize(t,self.context)
+        self.assertEqual(self.printed,[])
+        self.assertEqual(t['status'],'sent')
+        self.assertEqual([j['status'] for j in t['jobs']],['sent','sent'])
+        self.assertEqual([i['status'] for i in self.rows],['completed','completed'])
+        notes=[d for k,d in sent if k=='persistent_notification']
+        self.assertEqual([n['title'] for n in notes],['Shopping list: Albert Heijn','Shopping list: Action'])
+        self.assertIn('Milk',notes[0]['message']);self.assertIn('Loyalty card: 2600000000000',notes[0]['message'])
+        self.assertIn('Pay back: Sam',notes[0]['message'])
+        self.assertEqual(len([k for k,_ in sent if k=='telegram_bot']),2)
+        await self.manager.reprint(t,'Action',self.context)
+        self.assertEqual(len([k for k,_ in sent if k=='persistent_notification']),3)
     async def test_second_printer_failure_keeps_both_snapshots_and_can_undo(self):
         t=await self.trip();self.fail_shop='Action';await self.manager.finalize(t,self.context)
         self.assertEqual(t['status'],'attention')

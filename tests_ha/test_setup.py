@@ -61,3 +61,22 @@ async def test_a_fresh_install_has_no_stores_until_you_add_one(hass):
     state = hass.states.get("sensor.household_shopping")
     assert state.attributes["stores"] == ["Corner Shop"]
     assert state.attributes["store_aliases"] == {"Corner Shop": "cs"}
+
+
+async def test_works_without_the_receipt_printer_integration(hass):
+    """A fresh install with only a to-do list: no Epson integration installed at all."""
+    assert await async_setup_component(hass, "todo", {})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data={"shopping_list": "todo.shopping"}, title="Household Shopping")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.household_shopping")
+    assert state is not None
+    assert state.attributes["printer_available"] is False
+
+
+async def test_setup_form_needs_only_a_shopping_list(hass):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"shopping_list": "todo.shopping"})
+    assert result["type"] == "create_entry"
+    assert result["data"] == {"shopping_list": "todo.shopping"}

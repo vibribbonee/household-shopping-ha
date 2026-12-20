@@ -4,7 +4,7 @@ from homeassistant import config_entries
 from homeassistant.helpers import selector
 
 DOMAIN = "household_shopping"
-OPTIONAL_KEYS = ("label_entry", "telegram_entity", "satellite")
+OPTIONAL_KEYS = ("printer_entry", "label_entry", "telegram_entity", "satellite")
 
 
 def _schema(current: dict | None = None) -> vol.Schema:
@@ -15,7 +15,7 @@ def _schema(current: dict | None = None) -> vol.Schema:
         return {"suggested_value": current.get(key)} if current.get(key) else {}
 
     return vol.Schema({
-        vol.Required("printer_entry", default=current.get("printer_entry", vol.UNDEFINED)): selector.ConfigEntrySelector(
+        vol.Optional("printer_entry", description=suggested("printer_entry")): selector.ConfigEntrySelector(
             selector.ConfigEntrySelectorConfig(integration="epson_receipt_printer")),
         vol.Optional("label_entry", description=suggested("label_entry")): selector.ConfigEntrySelector(
             selector.ConfigEntrySelectorConfig(integration="brother_label_printer")),

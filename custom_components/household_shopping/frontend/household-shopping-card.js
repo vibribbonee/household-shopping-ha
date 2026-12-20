@@ -34,6 +34,7 @@ class HouseholdShoppingCard extends HTMLElement {
     const storeSignature = JSON.stringify([stores, this.storeAliases, this.storeTags, Object.keys(this.storeCards).filter(n => this.storeCards[n])]);
     if (this.storeSignature !== storeSignature) { this.storeSignature = storeSignature; this.renderStores(stores); }
     this.shadowRoot.querySelector('#labels').hidden=!state?.attributes.label_available;
+    this.printer=state?.attributes.printer_available !== false;
     const trips=state?.attributes.trips || [];
     const signature=JSON.stringify(trips);
     if(this.signature!==signature) { this.signature=signature; this.renderTrips(trips); }
@@ -149,13 +150,13 @@ class HouseholdShoppingCard extends HTMLElement {
     const container=this.shadowRoot.querySelector('#trips');
     container.innerHTML='<h3>Trips</h3>' + (trips.length?'':'<p class="muted">No trips yet. Scan a shop tag or tap “I’m going”.</p>') + [...trips].reverse().map(t=>{
       const live=['collecting','sent','attention'].includes(t.status);
-      const buttons=t.status==='collecting'?'<button data-op="print_now">Print now</button>':live?'<button data-op="reprint">Reprint all</button><button data-op="finish">Shopping done</button>':'';
+      const buttons=t.status==='collecting'?`<button data-op="print_now">${this.printer?'Print now':'Send now'}</button>`:live?`<button data-op="reprint">${this.printer?'Reprint all':'Send all again'}</button><button data-op="finish">Shopping done</button>`:'';
       const undo=live?'<button data-op="rollback">Undo whole trip</button>':'';
-      const details=(t.jobs || []).map(j=>`<details><summary>${esc(j.store)} · ${esc(j.status)}</summary>${j.items.map(i=>`<div class="item">${esc(i.item)} × ${esc(i.quantity)} · ${esc(i.requester)}</div>`).join('')}${live && !['empty','cancelled'].includes(j.status)?`<div class="row actions"><button data-op="reprint" data-store="${esc(j.store)}">Reprint this shop</button><button data-op="rollback" data-store="${esc(j.store)}">Undo this shop</button></div>`:''}</details>`).join('');
+      const details=(t.jobs || []).map(j=>`<details><summary>${esc(j.store)} · ${esc(j.status)}</summary>${j.items.map(i=>`<div class="item">${esc(i.item)} × ${esc(i.quantity)} · ${esc(i.requester)}</div>`).join('')}${live && !['empty','cancelled'].includes(j.status)?`<div class="row actions"><button data-op="reprint" data-store="${esc(j.store)}">${this.printer?'Reprint this shop':'Send again'}</button><button data-op="rollback" data-store="${esc(j.store)}">Undo this shop</button></div>`:''}</details>`).join('');
       return `<div class="trip" data-trip="${esc(t.id)}"><strong>${esc(t.shopper)} · ${esc(t.stores.join(' + ') || 'Cancelled')}</strong><p class="muted">${esc(t.status)} · ${esc(new Date(t.created).toLocaleString())}${t.status==='collecting'?`<br><b data-deadline="${esc(t.deadline)}"></b>`:''}</p>${t.error?`<p class="error">${esc(t.error)}</p>`:''}<div class="row actions">${buttons}${undo}</div>${details}</div>`;
     }).join('');
     for(const b of container.querySelectorAll('[data-op]')) b.onclick=()=>{
-      const op=b.dataset.op; if(['rollback','reprint','finish'].includes(op)&&!confirm(op==='rollback'?'Restore this trip’s items? This cannot unprint paper.':op==='reprint'?'Print the saved receipt again? Check for an existing copy first.':'Shopping is done? This closes rollback.'))return;
+      const op=b.dataset.op; if(['rollback','reprint','finish'].includes(op)&&!confirm(op==='rollback'?(this.printer?'Restore this trip’s items? This cannot unprint paper.':'Restore this trip’s items?'):op==='reprint'?(this.printer?'Print the saved receipt again? Check for an existing copy first.':'Send the saved list again?'):'Shopping is done? This closes rollback.'))return;
       this.call(op,{trip_id:b.closest('[data-trip]').dataset.trip,store:b.dataset.store || ''});
     };
 

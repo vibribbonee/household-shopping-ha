@@ -209,9 +209,9 @@ class Trips:
             if trip:
                 tid = trip["id"]
                 if trip["status"] == "collecting":
-                    data["inline_keyboard"] = [[["Print now", f"hs:print_now:{tid}"], ["Cancel trip", f"hs:rollback:{tid}"]]]
+                    data["inline_keyboard"] = [[["Print now" if self.has_printer() else "Send now", f"hs:print_now:{tid}"], ["Cancel trip", f"hs:rollback:{tid}"]]]
                 elif trip["status"] in ("sent", "attention"):
-                    data["inline_keyboard"] = [[["Reprint", f"hs:reprint:{tid}"], ["Undo trip", f"hs:rollback:{tid}"]], [["Shopping done", f"hs:finish:{tid}"]]]
+                    data["inline_keyboard"] = [[["Reprint" if self.has_printer() else "Send again", f"hs:reprint:{tid}"], ["Undo trip", f"hs:rollback:{tid}"]], [["Shopping done", f"hs:finish:{tid}"]]]
             try:
                 await self.service("telegram_bot", "send_message", data)
             except Exception:
@@ -482,8 +482,31 @@ class Trips:
                 block["text"] = "\n".join(fill(line, width=32) for line in block["text"].split("\n"))
         return blocks
 
+    def has_printer(self):
+        return bool(self.entry.data.get("printer_entry"))
+
+    def list_text(self, trip, job):
+        """The receipt as plain text, for a household without a receipt printer."""
+        lines = [receipt_lines(job["items"]) or "No items"]
+        card = str(job["loyalty"] or "").strip()
+        if card and card not in MISSING and not card.startswith("image:"):
+            lines.append("Loyalty card: " + (card[3:] if card.startswith("qr:") else card.lstrip("_")))
+        names = sorted({i["requester"] for i in job["items"] if i["requester"] not in (trip["shopper"], "Household")})
+        if names:
+            lines.append("Pay back: " + ", ".join(names))
+        return "\n\n".join(lines)
+
     async def send_job(self, trip, job, context):
-        await self.service("epson_receipt_printer", "print_text", {"config_entry_id": self.entry.data["printer_entry"], "blocks": self.blocks(trip, job), "cut_paper": True}, context)
+        if self.has_printer():
+            await self.service("epson_receipt_printer", "print_text", {"config_entry_id": self.entry.data["printer_entry"], "blocks": self.blocks(trip, job), "cut_paper": True}, context)
+            return
+        # No receipt printer: each store's list arrives as a notification, and in Telegram when that is set up.
+        title = f"Shopping list: {job['store']}"
+        text = self.list_text(trip, job)
+        await self.service("persistent_notification", "create", {"title": title, "message": text, "notification_id": f"{DOMAIN}_{trip['id']}_{job['store']}"}, context)
+        endpoint = self.entry.data.get("telegram_entity")
+        if endpoint:
+            await self.service("telegram_bot", "send_message", {"entity_id": endpoint, "title": title, "message": text, "parse_mode": "plain_text"}, context)
 
     async def finalize(self, trip, context):
         if trip["status"] != "collecting":
@@ -503,7 +526,7 @@ class Trips:
         try:
             for job in trip["jobs"]:
                 # Persist the uncertain window BEFORE sending: a restart must never auto-reprint it.
-                if not job["items"] and loyalty_block(job["loyalty"]) is None:
+                if not job["items"] and (not self.has_printer() or loyalty_block(job["loyalty"]) is None):
                     job["status"] = "empty"
                     continue
                 job["status"] = "sending"
@@ -514,8 +537,12 @@ class Trips:
                 await self.complete_items(job, context)
             trip["status"] = "sent"
             self.payback_rows(trip)
-            await self.save("Receipts sent; check the printer")
-            await self.message(f"Receipts sent for {', '.join(trip['stores'])} by {trip['shopper']}. Check the printer. Reprint uses the saved lists; Undo restores the whole trip.", trip, announce=True)
+            if self.has_printer():
+                await self.save("Receipts sent; check the printer")
+                await self.message(f"Receipts sent for {', '.join(trip['stores'])} by {trip['shopper']}. Check the printer. Reprint uses the saved lists; Undo restores the whole trip.", trip, announce=True)
+            else:
+                await self.save("Shopping lists sent")
+                await self.message(f"Shopping lists sent for {', '.join(trip['stores'])} by {trip['shopper']}. Send again uses the saved lists; Undo restores the whole trip.", trip, announce=True)
         except Exception as err:
             trip["status"] = "attention"
             trip["error"] = str(err)

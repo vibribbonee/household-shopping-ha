@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Household shopping",
-        "description": "Use your existing shopping list, receipt printer and optional food-label printer.",
+        "description": "Use your shopping list, with a receipt printer and a food-label printer if you have them.",
         "data": {
           "printer_entry": "Receipt printer",
           "label_entry": "Brother QL food-label printer",
@@ -12,8 +12,9 @@
           "satellite": "Announcement speaker"
         },
         "data_description": {
+          "printer_entry": "Optional. Without one, each store's list arrives as a notification.",
           "label_entry": "Optional. Prints opening-date labels for food.",
-          "telegram_entity": "Optional. Sends trip updates with Print now, Reprint, and Undo buttons.",
+          "telegram_entity": "Optional. Sends trip updates with buttons to send, resend and undo.",
           "satellite": "Optional. Announces trips when the speaker is idle."
         }
       },
@@ -28,8 +29,9 @@
           "satellite": "Announcement speaker"
         },
         "data_description": {
+          "printer_entry": "Optional. Without one, each store's list arrives as a notification.",
           "label_entry": "Optional. Prints opening-date labels for food.",
-          "telegram_entity": "Optional. Sends trip updates with Print now, Reprint, and Undo buttons.",
+          "telegram_entity": "Optional. Sends trip updates with buttons to send, resend and undo.",
           "satellite": "Optional. Announces trips when the speaker is idle."
         }
       }
