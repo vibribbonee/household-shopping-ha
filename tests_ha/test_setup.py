@@ -80,3 +80,28 @@ async def test_setup_form_needs_only_a_shopping_list(hass):
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"shopping_list": "todo.shopping"})
     assert result["type"] == "create_entry"
     assert result["data"] == {"shopping_list": "todo.shopping"}
+
+
+async def test_set_up_during_boot_then_reloaded_and_unloaded_cleanly(hass, caplog):
+    """Set up before Home Assistant has started, as at every boot; then reload and unload."""
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    from homeassistant.core import CoreState
+
+    hass.set_state(CoreState.not_running)
+    assert await async_setup_component(hass, "todo", {})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data={"shopping_list": "todo.shopping"}, title="Household Shopping")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert not hass.services.has_service(DOMAIN, "request")
+    assert "Unable to remove unknown job listener" not in caplog.text

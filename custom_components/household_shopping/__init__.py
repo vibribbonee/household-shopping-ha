@@ -15,11 +15,12 @@ from pathlib import Path
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
+from homeassistant.const import Platform
 from homeassistant.core import Context, HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -64,16 +65,17 @@ async def async_setup_entry(hass: HomeAssistant, entry):
         return await manager.request(dict(call.data), call.context) or {}
     hass.services.async_register(DOMAIN, "request", request, schema=SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     await hass.config_entries.async_forward_entry_setups(entry, [Platform.SENSOR])
-    if hass.is_running:
-        manager.schedule()
-    else:
-        entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _: manager.schedule()))
     # Loyalty cards carried over from before 1.3 may still sit in helpers that
     # load later than this integration; copy them in once everything is up.
-    entry.async_on_unload(hass.bus.async_listen_once(
-        EVENT_HOMEASSISTANT_STARTED, lambda _: hass.async_create_task(manager.settle_cards())))
     if hass.is_running:
+        manager.schedule()
         await manager.settle_cards()
+    else:
+        async def started(_hass):
+            manager.schedule()
+            await manager.settle_cards()
+        # Not bus.async_listen_once: its remover, called on a reload after start, logs an error.
+        entry.async_on_unload(async_at_started(hass, started))
     return True
 
 async def async_unload_entry(hass, entry):
