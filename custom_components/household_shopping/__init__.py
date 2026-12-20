@@ -7,6 +7,7 @@ from textwrap import fill
 from datetime import timedelta
 import logging
 import hashlib
+import json
 import secrets
 import uuid
 
@@ -28,7 +29,8 @@ from .model import MISSING, cents, check_alias, loyalty_block, migrate_stores, p
 
 DOMAIN = "household_shopping"
 CARD_URL = "/household_shopping/household-shopping-card.js"
-CARD_VERSION = "1.5.0"
+# Follows the release, so browsers fetch the card again after every update.
+CARD_VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
 LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SCHEMA = vol.Schema({
