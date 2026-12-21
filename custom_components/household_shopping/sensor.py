@@ -30,4 +30,5 @@ class ShoppingStatus(SensorEntity):
         # Keep all durable history; publish active/unpaid trips plus the 10 most recent.
         visible = [t for t in trips if t["status"] not in ("finished", "cancelled") or any(not p["paid"] for p in t["payback"].values()) or t in trips[-10:]]
         stores = self.manager.active_stores()
-        return {"stores": stores, "store_cards": {name: self.manager.card_value(name) for name in stores}, "store_tags": self.manager.store_tags(), "store_aliases": self.manager.store_aliases(), "trips": deepcopy(visible), "label_available": bool(self.manager.entry.data.get("label_entry")), "printer_available": self.manager.has_printer()}
+        return {"stores": stores, "store_cards": {name: self.manager.card_value(name) for name in stores}, "store_tags": self.manager.store_tags(), "store_aliases": self.manager.store_aliases(), "trips": deepcopy(visible), "label_available": bool(self.manager.entry.data.get("label_entry")), "printer_available": self.manager.has_printer(),
+                "shopping_list": self.manager.entry.data["shopping_list"], "telegram_available": bool(self.manager.entry.data.get("telegram_entity"))}

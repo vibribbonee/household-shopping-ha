@@ -105,3 +105,16 @@ async def test_set_up_during_boot_then_reloaded_and_unloaded_cleanly(hass, caplo
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert not hass.services.has_service(DOMAIN, "request")
     assert "Unable to remove unknown job listener" not in caplog.text
+
+
+async def test_the_card_can_find_the_list_and_knows_about_telegram(hass):
+    """The card shows the to-do list itself and hides Telegram until it is set up."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    entry = MockConfigEntry(domain="household_shopping", data={"shopping_list": "todo.groceries"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    attributes = hass.states.get("sensor.household_shopping").attributes
+    assert attributes["shopping_list"] == "todo.groceries"
+    assert attributes["telegram_available"] is False
