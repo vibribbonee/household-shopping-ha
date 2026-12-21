@@ -1,2 +1,4 @@
 pytest-homeassistant-custom-component
 home-assistant-frontend
+# The test kit does not work with 10 yet.
+habluetooth<10
