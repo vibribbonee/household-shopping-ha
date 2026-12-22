@@ -80,7 +80,7 @@ class HouseholdShoppingCard extends HTMLElement {
       input,select,button{box-sizing:border-box;margin:0;font:inherit;font-size:15px;color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:10px;background:var(--card-background-color);padding:0 12px;height:44px;width:100%;max-width:100%}
       button{cursor:pointer;font-weight:500;width:auto;flex:0 0 auto;padding:0 16px}button.primary{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}button.quiet{border-color:transparent;background:none;color:var(--primary-color);padding:0 8px}button:disabled{opacity:.5;cursor:wait}
       .group{margin-top:10px}.group>b{display:flex;justify-content:space-between;font-size:14px;font-weight:500;padding-bottom:2px}.group>b span{color:var(--secondary-text-color);font-weight:400}
-      .item{display:flex;flex-direction:row;align-items:center;gap:12px;min-height:40px;font-size:15px;color:var(--primary-text-color);cursor:pointer}.item input{width:20px;height:20px;flex:none;accent-color:var(--primary-color)}.item span{flex:1;min-width:0;overflow-wrap:anywhere}.item small{flex:none}
+      .item{display:flex;flex-direction:row;align-items:center;gap:12px;min-height:40px;font-size:15px;color:var(--primary-text-color);cursor:pointer}.item input{width:20px;height:20px;flex:none;accent-color:var(--primary-color)}.item span{flex:1;min-width:0;overflow-wrap:anywhere}.item small{flex:none}.item span{transition:opacity .4s,color .4s}.item.done span{opacity:.45;text-decoration:line-through}
       .line{padding:3px 0;font-size:14px}
       details{margin:8px 0}summary{cursor:pointer;padding:8px 0;font-size:15px}
       .trip{border-top:1px solid var(--divider-color);padding:12px 0 4px}.trip strong{font-weight:500}.actions{margin:10px 0}
@@ -96,23 +96,22 @@ class HouseholdShoppingCard extends HTMLElement {
       <div class="row"><label class="wide">Item<input name="item" required maxlength="180" placeholder="Milk" autocomplete="off"></label><label class="small">Quantity<input name="quantity" type="number" inputmode="numeric" min="1" max="100" value="1" required></label></div>
       <div class="row"><label>Store<select name="store" class="store"></select></label><label>For<select name="requester" class="person"></select></label><label id="guest-name" hidden>Guest name<input name="guest" maxlength="40" disabled></label><button class="primary">Add</button></div></form></section>
     <section><h3>Go shopping</h3><form id="start">
-      <div class="row"><label>Store<select class="store" name="store"></select></label><label>Guest going instead<input name="guest_shopper" maxlength="40" placeholder="Nobody" autocomplete="off"></label><button class="primary">I'm going</button></div>
+      <div class="row"><label>Store<select class="store" name="store"></select></label><label>Who's going<input name="guest_shopper" maxlength="40" placeholder="Me" autocomplete="off"></label><button class="primary">I'm going</button></div>
       <p><small>You then have 5 minutes to add more stores.</small></p></form></section>
-    <div id="feedback" role="status" aria-live="polite"></div>
     <section id="trips"></section>
-    <section id="labels"><h3>Opened today</h3><div class="row"><button id="today" class="primary">Print today's date</button></div><details><summary>Another date</summary><form id="label"><div class="row"><label>Opened on<input name="date" type="date" required></label><button>Print</button></div></form></details></section>
+    <section id="labels"><h3>Food label</h3><div class="row"><button id="today" class="primary">Print today's date</button></div><details><summary>Another date</summary><form id="label"><div class="row"><label>Opened on<input name="date" type="date" required></label><button>Print</button></div></form></details></section>
     <details id="setup"><summary>Stores</summary><div id="store-list"></div>
       <form id="store-form" hidden>
         <h4 id="store-form-title">Add a store</h4>
         <div class="row"><label class="wide">Name<input name="store" required maxlength="40" placeholder="Supermarket"></label><label>Short name<input name="alias" maxlength="12" placeholder="sm"></label></div>
-        <p><small>Optional. In the to-do list, <b>[sm] Milk</b> puts milk on this store's list.</small></p>
+        <p><small>Optional: <b>[sm] Milk</b> in the to-do list goes to this store.</small></p>
         <div class="row"><label>Loyalty card<input name="loyalty" maxlength="512" placeholder="Card number, qr:CODE or image:cards/store.png"></label></div>
         <p><small>Printed on the receipt. Images come from /config/www.</small></p>
         <div class="row"><label>NFC tag<input name="tag_id" maxlength="100" placeholder="Tag ID from Settings → Tags"></label></div>
         <p><small>Scan it to start a trip here.</small></p>
         <div class="row"><button class="primary">Save</button><button id="cancel-store" type="button">Cancel</button><button id="remove-store" class="quiet" type="button" hidden>Remove store</button></div>
       </form>
-      <div class="row"><button id="add-store" type="button">Add store</button><button id="pair" type="button">Connect my Telegram</button></div></details>
+      <div class="row"><button id="add-store" type="button">Add store</button><button id="pair" type="button">Connect my Telegram</button></div><div id="feedback" role="status" aria-live="polite"></div></details>
     </div></ha-card>`;
     const storeForm = this.shadowRoot.querySelector('#store-form');
     const removeStore = this.shadowRoot.querySelector('#remove-store');
@@ -178,18 +177,20 @@ class HouseholdShoppingCard extends HTMLElement {
     this.shadowRoot.querySelector('#pair').onclick=async()=>{
       const f=this.shadowRoot.querySelector('#feedback');
       try { const result=await this._hass.callWS({type:'call_service',domain:'household_shopping',service:'request',service_data:{operation:'pair_telegram'},return_response:true});
-        f.className='';f.textContent=`Send !link ${result.response.code} to the household Telegram bot within 10 minutes. This connects Telegram to ${result.response.person}.`;
-      } catch(e){f.className='error';f.textContent=e.message || String(e);}
+        f.className='';f.textContent=`Send !link ${result.response.code} to the household bot within 10 minutes (for ${result.response.person}).`;
+      } catch(e){f.textContent='';this.toast(e.message || String(e));}
     };
     this.ready=true;
   }
   async call(operation,data={}) {
     const feedback=this.shadowRoot.querySelector('#feedback');feedback.className='';feedback.textContent='';
     const buttons=[...this.shadowRoot.querySelectorAll('button')].map(b=>[b,b.disabled]);buttons.forEach(([b])=>b.disabled=true);
-    try {await this._hass.callService('household_shopping','request',{operation,...data});feedback.textContent=operation==='food_label'?'Label sent.':'';return true;}
-    catch(e){feedback.className='error';feedback.textContent=e.message || String(e);return false;}
+    try {await this._hass.callService('household_shopping','request',{operation,...data});if(operation==='food_label')this.toast('Label sent');return true;}
+    catch(e){this.toast(e.message || String(e));return false;}
     finally{buttons.forEach(([b,disabled])=>b.disabled=disabled);}
   }
+  // Home Assistant's own toast: seen wherever on the card the button was.
+  toast(message) { this.dispatchEvent(new CustomEvent('hass-notification',{detail:{message},bubbles:true,composed:true})); }
   renderStores(stores) {
     const list = this.shadowRoot.querySelector('#store-list');
     list.innerHTML = stores.length ? stores.map(name => {
@@ -214,9 +215,9 @@ class HouseholdShoppingCard extends HTMLElement {
     const filled=[...groups].filter(([,items])=>items.length);
     list.innerHTML=filled.length?filled.map(([name,items])=>`<div class="group"><b>${esc(name)}<span>${items.length}</span></b>${items.map(i=>`<label class="item"><input type="checkbox" data-uid="${esc(i.uid)}"><span>${i.quantity>1?`${i.quantity}× `:''}${esc(i.item)}</span>${i.requester && i.requester!=='Household'?`<small>${esc(i.requester)}</small>`:''}</label>`).join('')}</div>`).join(''):'<p class="muted">The list is empty.</p>';
     for(const box of list.querySelectorAll('[data-uid]')) box.onchange=async()=>{
-      box.disabled=true;
+      box.disabled=true;const row=box.closest('.item');row.classList.add('done');
       try { await this._hass.callService('todo','update_item',{item:box.dataset.uid,status:'completed'},{entity_id:this.shoppingList}); }
-      catch(e) { box.checked=false;box.disabled=false;const f=this.shadowRoot.querySelector('#feedback');f.className='error';f.textContent=e.message || String(e); }
+      catch(e) { box.checked=false;box.disabled=false;row.classList.remove('done');this.toast(e.message || String(e)); }
     };
   }
   countdown(){for(const el of this.shadowRoot?.querySelectorAll('[data-deadline]') || []){const sec=Math.max(0,Math.ceil((new Date(el.dataset.deadline)-Date.now())/1000));el.textContent=sec?`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')} to add stores`:'Sending…';}}
