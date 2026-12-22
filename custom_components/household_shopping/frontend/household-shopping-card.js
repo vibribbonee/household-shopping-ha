@@ -77,7 +77,7 @@ class HouseholdShoppingCard extends HTMLElement {
       p{margin:8px 0;line-height:1.45}.muted,small{color:var(--secondary-text-color)}small{font-size:13px}
       section,#setup{margin-top:20px}#body>section:first-of-type{margin-top:12px}
       form{margin:0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}.row+.row{margin-top:10px}
-      label{display:flex;flex-direction:column;gap:4px;flex:1 1 0;min-width:110px;font-size:13px;color:var(--secondary-text-color)}label.wide{flex:3 1 0}label.small{flex:0 0 72px;min-width:72px}
+      label{display:flex;flex-direction:column;gap:4px;flex:1 1 0;min-width:110px;font-size:13px;color:var(--secondary-text-color)}label.wide{flex:3 1 0}label.small{flex:0 0 72px;min-width:72px}.row>button{flex:0 0 auto;width:auto;padding:0 16px}.row label{min-width:80px;white-space:nowrap}.row label.wide{min-width:0}.row label.store-pick{flex:2 1 0;min-width:120px}#body{container-type:inline-size}@container (max-width:340px){.row>button{flex:1 1 100%}}
       input,select,button{box-sizing:border-box;margin:0;font:inherit;font-size:15px;color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:10px;background:var(--card-background-color);padding:0 12px;height:44px;width:100%;max-width:100%}
       button{cursor:pointer;font-weight:500;width:auto;flex:0 0 auto;padding:0 16px}button.primary{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}button.quiet{border-color:transparent;background:none;color:var(--primary-color);padding:0 8px}button:disabled{opacity:.5;cursor:wait}
       .group{margin-top:10px}.group>b{display:flex;justify-content:space-between;font-size:14px;font-weight:500;padding-bottom:2px}.group>b span{color:var(--secondary-text-color);font-weight:400}
@@ -95,9 +95,9 @@ class HouseholdShoppingCard extends HTMLElement {
     <section><div id="list"></div></section>
     <section><h3>Add an item</h3><form id="add">
       <div class="row"><label class="wide">Item<input name="item" required maxlength="180" placeholder="Milk" autocomplete="off"></label><label class="small">Quantity<input name="quantity" type="number" inputmode="numeric" min="1" max="100" value="1" required></label></div>
-      <div class="row"><label>Store<select name="store" class="store"></select></label><label>For<select name="requester" class="person"></select></label><label id="guest-name" hidden>Guest name<input name="guest" maxlength="40" disabled></label><button class="primary">Add</button></div></form></section>
+      <div class="row"><label class="store-pick">Store<select name="store" class="store"></select></label><label>For<select name="requester" class="person"></select></label><label id="guest-name" hidden>Guest name<input name="guest" maxlength="40" disabled></label><button class="primary">Add</button></div></form></section>
     <section><h3>Go shopping</h3><form id="start">
-      <div class="row"><label>Store<select class="store" name="store"></select></label><label>Who's going<input name="guest_shopper" maxlength="40" placeholder="Me" autocomplete="off"></label><button class="primary">I'm going</button></div>
+      <div class="row"><label class="store-pick">Store<select class="store" name="store"></select></label><label>Who's going<input name="guest_shopper" maxlength="40" placeholder="Me" autocomplete="off"></label><button class="primary">I'm going</button></div>
       <p><small>You then have 5 minutes to add more stores.</small></p></form></section>
     <section id="trips"></section>
     <section id="labels"><h3>Food label</h3><div class="row"><button id="today" class="primary">Print today's date</button></div><details><summary>Another date</summary><form id="label"><div class="row"><label>Opened on<input name="date" type="date" required></label><button>Print</button></div></form></details></section>
@@ -209,7 +209,7 @@ class HouseholdShoppingCard extends HTMLElement {
     const groups=new Map(stores.map(n=>[n,[]]));
     for(const todo of this.items.filter(i=>i.status==='needs_action')) {
       const item=parseItem(todo.summary || '');
-      const name=item.store?named(item.store) || `${item.store} (no such store)`:'Any store';
+      const name=item.store?named(item.store) || `Unknown store: ${item.store}`:'Any store';
       if(!groups.has(name)) groups.set(name,[]);
       groups.get(name).push({...item,uid:todo.uid});
     }
@@ -227,7 +227,7 @@ class HouseholdShoppingCard extends HTMLElement {
     container.hidden=!trips.length;
     container.innerHTML='<h3>Trips</h3>' + [...trips].reverse().map(t=>{
       const live=['collecting','sent','attention'].includes(t.status);
-      const buttons=t.status==='collecting'?`<button class="primary" data-op="print_now">${this.printer?'Print now':'Send now'}</button>`:live?`<button data-op="reprint">${this.printer?'Reprint':'Send again'}</button><button class="primary" data-op="finish">Done</button>`:'';
+      const buttons=t.status==='collecting'?`<button class="primary" data-op="print_now">${this.printer?'Print now':'Send now'}</button>`:live?`<button class="primary" data-op="finish">Done</button><button data-op="reprint">${this.printer?'Reprint':'Send again'}</button>`:'';
       const undo=live?'<button data-op="rollback">Undo</button>':'';
       const details=(t.jobs || []).map(j=>`<details><summary>${esc(j.store)} · ${esc(LIST_STATUS[j.status] || j.status)}</summary>${j.items.map(i=>`<div class="line">${i.quantity>1?`${esc(i.quantity)}× `:''}${esc(i.item)} <small>${esc(i.requester)}</small></div>`).join('')}${live && !['empty','cancelled'].includes(j.status)?`<div class="row actions"><button data-op="reprint" data-store="${esc(j.store)}">${this.printer?'Reprint':'Send again'}</button><button data-op="rollback" data-store="${esc(j.store)}">Undo</button></div>`:''}</details>`).join('');
       return `<div class="trip" data-trip="${esc(t.id)}"><strong>${esc(t.shopper)} · ${esc(t.stores.join(' + '))}</strong><p class="muted">${t.status==='collecting'?`<span data-deadline="${esc(t.deadline)}"></span>`:`${esc(TRIP_STATUS[t.status] || t.status)} · ${esc(new Date(t.created).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}`}</p>${t.error?`<p class="error">${esc(t.error)}</p>`:''}<div class="row actions">${buttons}${undo}</div>${details}</div>`;
