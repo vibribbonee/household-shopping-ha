@@ -38,7 +38,11 @@
     },
     "abort": {
       "already_configured": "Already set up.",
-      "reconfigure_successful": "Saved."
+      "reconfigure_successful": "Saved.",
+      "no_list": "Add a to-do list first, such as the Shopping list integration."
+    },
+    "error": {
+      "list_missing": "This list doesn't exist."
     }
   }
 }

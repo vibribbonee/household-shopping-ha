@@ -38,6 +38,7 @@ async def test_setup_serves_the_card_without_a_manual_resource(hass, hass_client
 
 async def test_reconfigure_replaces_settings_and_can_clear_optional_ones(hass):
     entry = await _setup(hass)
+    hass.states.async_set("todo.groceries", "0")
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
     )
@@ -76,6 +77,7 @@ async def test_works_without_the_receipt_printer_integration(hass):
 
 
 async def test_setup_form_needs_only_a_shopping_list(hass):
+    hass.states.async_set("todo.shopping", "0")
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"shopping_list": "todo.shopping"})
     assert result["type"] == "create_entry"
