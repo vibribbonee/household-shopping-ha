@@ -186,7 +186,7 @@ class Trips:
             attrs = state.attributes
             if (user_id and attrs.get("user_id") == user_id) or (telegram_id and str(attrs.get("telegram_user_id", "")) == str(telegram_id)):
                 return state.name
-        raise ServiceValidationError("Your HA/Telegram user is not linked to a household person.")
+        raise ServiceValidationError("Link your account to a person first: Settings → People, or !link in Telegram.")
 
     def select(self, trip_id, actor, include_finished=False):
         if trip_id:
