@@ -27,7 +27,8 @@ class HouseholdShoppingCard extends HTMLElement {
   }
   set hass(hass) {
     this._hass=hass;
-    const state=hass.states[this.config.entity || 'sensor.household_shopping'];
+    // A renamed sensor is still found: it is the one with the shopping trips.
+    const state=hass.states[this.config.entity || 'sensor.household_shopping'] || (!this.config.entity && Object.values(hass.states).find(s=>s.entity_id.startsWith('sensor.') && Array.isArray(s.attributes.trips) && s.attributes.store_tags));
     if(!this.ready) this.build();
     const missing=!state || ['unavailable','unknown'].includes(state.state);
     this.shadowRoot.querySelector('#missing').hidden=!missing;
