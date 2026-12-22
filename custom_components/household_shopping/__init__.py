@@ -244,7 +244,7 @@ class Trips:
                 if op == "pair_telegram":
                     # Only a logged-in HA user can issue a pairing code for themselves.
                     if not context.user_id:
-                        raise ValueError("Connect Telegram from your own logged-in HA account.")
+                        raise ValueError("Connect Telegram from your own Home Assistant account.")
                     code = secrets.token_hex(6)
                     self.data["pairing"][context.user_id] = {"digest": hashlib.sha256(code.encode()).hexdigest(), "expires": (dt_util.utcnow() + timedelta(minutes=10)).isoformat()}
                     await self.save()

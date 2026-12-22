@@ -1,49 +1,95 @@
 {
   "request": {
     "name": "Household shopping",
-    "description": "Manage a trip, repayment, grocery request or optional Brother food label. Empty trip ID selects your current trip.",
+    "description": "Start, print, finish or undo a trip, add an item, record a repayment or print a food label. No trip ID: your current trip.",
     "fields": {
       "operation": {
         "required": true,
         "selector": {
           "select": {
             "options": [
-              "start",
-              "print_now",
-              "reprint",
-              "rollback",
-              "finish",
-              "payback",
-              "add_item",
-              "food_label",
-              "telegram",
-              "scan",
-              "pair_telegram",
-              "save_store",
-              "remove_store"
+              {
+                "value": "start",
+                "label": "Start a trip"
+              },
+              {
+                "value": "print_now",
+                "label": "Print or send now"
+              },
+              {
+                "value": "reprint",
+                "label": "Print again"
+              },
+              {
+                "value": "rollback",
+                "label": "Undo the trip"
+              },
+              {
+                "value": "finish",
+                "label": "Shopping done"
+              },
+              {
+                "value": "payback",
+                "label": "Record a repayment"
+              },
+              {
+                "value": "add_item",
+                "label": "Add an item"
+              },
+              {
+                "value": "food_label",
+                "label": "Print a food label"
+              },
+              {
+                "value": "telegram",
+                "label": "Telegram button (internal)"
+              },
+              {
+                "value": "scan",
+                "label": "NFC tag scanned"
+              },
+              {
+                "value": "pair_telegram",
+                "label": "Link Telegram"
+              },
+              {
+                "value": "save_store",
+                "label": "Save a store"
+              },
+              {
+                "value": "remove_store",
+                "label": "Remove a store"
+              }
             ]
           }
-        }
+        },
+        "name": "What to do"
       },
       "store": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Store"
       },
       "trip_id": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Trip ID",
+        "description": "Empty: your current trip."
       },
       "item": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Item"
       },
       "requester": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "For",
+        "description": "A person, Household, or a guest's name. Empty: you."
       },
       "quantity": {
         "default": 1,
@@ -53,58 +99,75 @@
             "max": 100,
             "mode": "box"
           }
-        }
+        },
+        "name": "Quantity"
       },
       "amount": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Amount",
+        "description": "For a repayment, for example 12.50."
       },
       "paid": {
         "default": true,
         "selector": {
           "boolean": {}
-        }
+        },
+        "name": "Paid"
       },
       "date": {
         "selector": {
           "date": {}
-        }
+        },
+        "name": "Opened on",
+        "description": "For a food label. Empty: today."
       },
       "user_id": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "User ID",
+        "description": "Empty: the user running the action."
       },
       "tag_id": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Tag ID"
       },
       "event_data": {
         "selector": {
           "object": {}
-        }
+        },
+        "name": "Telegram event"
       },
       "loyalty": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Loyalty card number"
       },
       "alias": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Short name",
+        "description": "The [code] in to-do items, for example sm."
       },
       "rename_from": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Old store name",
+        "description": "To rename a store."
       },
       "guest_shopper": {
         "selector": {
           "text": {}
-        }
+        },
+        "name": "Guest shopper",
+        "description": "Someone else goes; you stay the owner."
       }
     }
   }
